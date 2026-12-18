@@ -15,20 +15,8 @@ def extract_json_string(text: str) -> str:
         return text
 
 
-def call_llm(prompt: str, system: str = "", json_mode: bool = False) -> str:
-    # ... (Your existing API setup code here) ...
-
-    # Update the return lines at the bottom of the function:
-    if is_anthropic:
-        # ...
-        return extract_json_string(resp.content[0].text)
-    else:
-        # ...
-        return extract_json_string(resp.choices[0].message.content)
-
-
 # ── Token budgets ────────────────────────────────────────────────────────────
-MAX_TOKENS_CHAT = 160
+MAX_TOKENS_CHAT = 768
 MAX_TOKENS_CLASSIFIER = 180
 MAX_TOKENS_SYSTEM = 180
 
@@ -55,6 +43,11 @@ PROVIDERS = {
         "base_url": "https://openrouter.ai/api/v1",
         "sdk": "openai",
     },
+    "player2": {
+        "name": "Player2 (local)",
+        "base_url": "http://127.0.0.1:4315/v1",
+        "sdk": "openai",
+    },
     "ollama": {
         "name": "Ollama (local)",
         "base_url": "http://localhost:11434/v1",
@@ -78,6 +71,7 @@ MODEL_MAP = {
         "fast": "meta-llama/llama-3.1-8b-instruct",
     },
     "ollama": {"chat": "llama3.2", "fast": "llama3.2"},
+    "player2": {"chat": "player2", "fast": "player2"},
 }
 
 _current_provider: str = "groq"
@@ -88,6 +82,8 @@ def detect_provider(key: str) -> str:
     k = (key or "").strip()
     if not k or k.lower() in ("ollama", "local", "localhost"):
         return "ollama"
+    if k.lower() == "player2":
+        return "player2"
     if k.startswith("ds:"):
         return "deepseek"
     if k.startswith("sk-ant-"):
@@ -103,6 +99,10 @@ def detect_provider(key: str) -> str:
 
 def build_client(provider: str, key: str):
     p = PROVIDERS[provider]
+
+    if provider == "player2":
+        import openai as _oai
+        return _oai.OpenAI(api_key="player2", base_url=p["base_url"], timeout=60.0)
 
     clean_key = key
     if clean_key and clean_key.startswith("ds:"):
@@ -154,4 +154,11 @@ def call_llm(
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
         resp = client.chat.completions.create(**kwargs)
-        return extract_json_string(resp.choices[0].message.content)
+        choice = resp.choices[0]
+        content = choice.message.content or ""
+        if choice.finish_reason == "length":
+            logging.getLogger("galcon").warning(
+                "LLM response hit token limit (%s tokens) for provider %s",
+                max_tokens, provider,
+            )
+        return extract_json_string(content)
