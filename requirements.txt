@@ -1,0 +1,9 @@
+openai
+anthropic
+requests
+customtkinter
+pyautogui
+pygetwindow
+pywin32
+pillow
+pyinstaller
